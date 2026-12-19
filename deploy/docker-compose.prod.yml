@@ -1,0 +1,257 @@
+name: turkiye-erp
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app-security: &app-security
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging: *default-logging
+
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    environment:
+      POSTGRES_USER: erp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in deploy/.env}
+      POSTGRES_DB: ${POSTGRES_DB:-erp}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - erp
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erp -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+    logging: *default-logging
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETGID
+      - SETUID
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set in deploy/.env}
+    volumes:
+      - redis_data:/data
+    networks:
+      - erp
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *default-logging
+
+  migrate:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: turkiye-erp-backend:${IMAGE_TAG:-local}
+    command: ["alembic", "upgrade", "heads"]
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://erp:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in deploy/.env}@postgres:5432/${POSTGRES_DB:-erp}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD must be set in deploy/.env}
+      ISCI_DB_PASSWORD: ${ISCI_DB_PASSWORD:?ISCI_DB_PASSWORD must be set in deploy/.env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in deploy/.env}
+      APP_ENV: production
+    networks:
+      - erp
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: turkiye-erp-backend:${IMAGE_TAG:-local}
+    <<: *app-security
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      DATABASE_URL_APP: postgresql+asyncpg://app_rw:${APP_DB_PASSWORD:?APP_DB_PASSWORD must be set in deploy/.env}@postgres:5432/${POSTGRES_DB:-erp}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in deploy/.env}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      APP_ENV: production
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in deploy/.env}@redis:6379/0
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      TRUSTED_PROXY_COUNT: "1"
+      TRUSTED_PROXIES: '${TRUSTED_PROXIES:-["10.250.10.0/24"]}'
+      TOTP_ENC_KEY: ${TOTP_ENC_KEY:?TOTP_ENC_KEY must be set in deploy/.env}
+      CORS_ORIGINS: '["https://${DOMAIN:?DOMAIN must be set in deploy/.env}"]'
+      FRONTEND_BASE_URL: https://${DOMAIN}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-disabled}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+      ABONELIK_UCRETSIZ_FIYAT: ${ABONELIK_UCRETSIZ_FIYAT:-0.00}
+      ABONELIK_BASLANGIC_FIYAT: ${ABONELIK_BASLANGIC_FIYAT:-500.00}
+      ABONELIK_PROFESYONEL_FIYAT: ${ABONELIK_PROFESYONEL_FIYAT:-1500.00}
+      ABONELIK_MUSAVIR_PAKETI_FIYAT: ${ABONELIK_MUSAVIR_PAKETI_FIYAT:-1000.00}
+      ABONELIK_PARA_BIRIMI: ${ABONELIK_PARA_BIRIMI:-TRY}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+    networks:
+      - erp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    image: turkiye-erp-backend:${IMAGE_TAG:-local}
+    <<: *app-security
+    command: ["python", "-m", "app.worker"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      DATABASE_URL_WORKER: postgresql+asyncpg://isci_rw:${ISCI_DB_PASSWORD:?ISCI_DB_PASSWORD must be set in deploy/.env}@postgres:5432/${POSTGRES_DB:-erp}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in deploy/.env}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      APP_ENV: production
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in deploy/.env}@redis:6379/0
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      TRUSTED_PROXY_COUNT: "1"
+      TRUSTED_PROXIES: '${TRUSTED_PROXIES:-["10.250.10.0/24"]}'
+      TOTP_ENC_KEY: ${TOTP_ENC_KEY:?TOTP_ENC_KEY must be set in deploy/.env}
+      CORS_ORIGINS: '["https://${DOMAIN:?DOMAIN must be set in deploy/.env}"]'
+      FRONTEND_BASE_URL: https://${DOMAIN}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-disabled}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+      ABONELIK_UCRETSIZ_FIYAT: ${ABONELIK_UCRETSIZ_FIYAT:-0.00}
+      ABONELIK_BASLANGIC_FIYAT: ${ABONELIK_BASLANGIC_FIYAT:-500.00}
+      ABONELIK_PROFESYONEL_FIYAT: ${ABONELIK_PROFESYONEL_FIYAT:-1500.00}
+      ABONELIK_MUSAVIR_PAKETI_FIYAT: ${ABONELIK_MUSAVIR_PAKETI_FIYAT:-1000.00}
+      ABONELIK_PARA_BIRIMI: ${ABONELIK_PARA_BIRIMI:-TRY}
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+    networks:
+      - erp
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: https://${DOMAIN:?DOMAIN must be set in deploy/.env}
+    image: turkiye-erp-frontend:${IMAGE_TAG:-local}
+    <<: *app-security
+    read_only: true
+    tmpfs:
+      - /app/.next/cache
+      - /tmp
+    environment:
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+    networks:
+      - erp
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.status < 500 ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN must be set in deploy/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - erp
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    logging: *default-logging
+
+networks:
+  erp:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.250.10.0/24
+
+volumes:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
