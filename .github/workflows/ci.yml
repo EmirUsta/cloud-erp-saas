@@ -146,6 +146,7 @@ jobs:
           DOMAIN: erp.example.com
           POSTGRES_PASSWORD: ci-postgres-password
           APP_DB_PASSWORD: ci-app-db-password
+          ISCI_DB_PASSWORD: ci-isci-db-password
           REDIS_PASSWORD: ci-redis-password
           JWT_SECRET: ci-only-jwt-secret-0123456789-abcdefghijklmnopqrstuvwxyz
           TOTP_ENC_KEY: ci-only-totp-enc-key-0123456789-abcdefghijklmnop
