@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+**/.env
+node_modules
+.next
+out
+coverage
+e2e/test-results
+playwright-report
+blob-report
+tsconfig.tsbuildinfo
+npm-debug.log*
+Dockerfile
+.dockerignore
