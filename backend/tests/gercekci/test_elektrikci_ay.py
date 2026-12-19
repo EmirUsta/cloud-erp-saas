@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
@@ -56,6 +56,10 @@ ALIS_B = {
 
 def ekim(gun: int) -> date:
     return date(2026, 10, gun)
+
+
+def gelecek_gecerlilik() -> date:
+    return date.today() + timedelta(days=365)
 
 
 def _kur(deger: Decimal) -> Decimal:
@@ -253,12 +257,12 @@ async def test_ozturk_elektrik_ekim_ayi(yeni_senaryo):
 
     kabul_kayitlari = []
     for cari, satirlar, tarih in teklif_kabul:
-        teklif = await s.teklif_olustur(cari, satirlar, tarih, ekim(31))
+        teklif = await s.teklif_olustur(cari, satirlar, tarih, gelecek_gecerlilik())
         await s.teklif_islem(teklif, "gonder")
         await s.teklif_islem(teklif, "kabul")
         kabul_kayitlari.append((teklif, satirlar))
     for cari, satirlar, tarih in teklif_ret:
-        teklif = await s.teklif_olustur(cari, satirlar, tarih, ekim(31))
+        teklif = await s.teklif_olustur(cari, satirlar, tarih, gelecek_gecerlilik())
         await s.teklif_islem(teklif, "gonder")
         reddedilen = (await s.teklif_islem(teklif, "ret")).json()
         _esit(reddedilen["durum"], "ret", "reddedilen teklif durumu")
@@ -462,7 +466,7 @@ async def test_teklif_malzeme_satiri_stok_dusurur(yeni_senaryo):
             json={
                 "cari_id": c["id"],
                 "tarih": ekim(2).isoformat(),
-                "gecerlilik_tarihi": ekim(31).isoformat(),
+                "gecerlilik_tarihi": gelecek_gecerlilik().isoformat(),
                 "satirlar": [
                     {
                         "urun_id": kablo["id"],
