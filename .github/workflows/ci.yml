@@ -1,0 +1,251 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BACKEND_TEST_JWT_SECRET: ci-only-jwt-secret-0123456789-abcdefghijklmnopqrstuvwxyz
+  PG_USER: erp
+  PG_PASSWORD: erp
+  PG_DB: erp
+  APP_DB_PASSWORD: app_rw
+
+jobs:
+  backend:
+    name: backend (pytest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_USER: erp
+          POSTGRES_PASSWORD: erp
+          POSTGRES_DB: erp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U erp -d erp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      JWT_SECRET: ${{ env.BACKEND_TEST_JWT_SECRET }}
+      APP_ENV: development
+      DATABASE_URL: postgresql+asyncpg://erp:erp@localhost:5432/erp
+      DATABASE_URL_APP: postgresql+asyncpg://app_rw:app_rw@localhost:5432/erp
+      APP_DB_PASSWORD: app_rw
+      REDIS_URL: ""
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+        working-directory: backend
+
+      - name: Dependency audit (pip-audit)
+        run: pip install pip-audit && pip-audit -r requirements.txt
+        working-directory: backend
+
+      - name: Run migrations
+        run: alembic upgrade heads
+        working-directory: backend
+
+      - name: Check single migration head
+        run: |
+          heads_count="$(python -m alembic heads 2>/dev/null | grep -c '(head)')"
+          echo "migration heads: $heads_count"
+          test "$heads_count" -eq 1
+        working-directory: backend
+
+      - name: Check model-migration drift
+        run: python -m alembic check
+        working-directory: backend
+
+      - name: Run tests
+        run: pytest
+        working-directory: backend
+
+  frontend:
+    name: frontend (tsc + build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Dependency audit (npm)
+        run: npm audit --audit-level=high --omit=dev
+        working-directory: frontend
+
+      - name: Lint
+        run: npm run lint
+        working-directory: frontend
+
+      - name: Generate Next.js types
+        run: npx next typegen
+        working-directory: frontend
+
+      - name: Type check
+        run: npx tsc --noEmit
+        working-directory: frontend
+
+      - name: Build
+        run: npx next build
+        working-directory: frontend
+
+  docker-images:
+    name: docker images (build only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build backend image
+        run: docker build --tag turkiye-erp-backend:ci ./backend
+
+      - name: Build frontend image
+        run: >-
+          docker build
+          --build-arg NEXT_PUBLIC_API_URL=https://erp.example.com
+          --tag turkiye-erp-frontend:ci
+          ./frontend
+
+      - name: Validate production compose file
+        env:
+          DOMAIN: erp.example.com
+          POSTGRES_PASSWORD: ci-postgres-password
+          APP_DB_PASSWORD: ci-app-db-password
+          REDIS_PASSWORD: ci-redis-password
+          JWT_SECRET: ci-only-jwt-secret-0123456789-abcdefghijklmnopqrstuvwxyz
+          TOTP_ENC_KEY: ci-only-totp-enc-key-0123456789-abcdefghijklmnop
+        run: docker compose -f deploy/docker-compose.prod.yml config --quiet
+
+  e2e:
+    name: e2e (playwright, optional)
+    if: ${{ vars.E2E_ENABLED == 'true' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16.6-alpine
+        env:
+          POSTGRES_USER: erp
+          POSTGRES_PASSWORD: erp
+          POSTGRES_DB: erp
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U erp -d erp"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      API_PORT: "8002"
+      WEB_PORT: "3100"
+      NEXT_PUBLIC_API_URL: http://localhost:8002
+      E2E_API_URL: http://localhost:8002
+      E2E_BASE_URL: http://localhost:3100
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install backend dependencies
+        run: pip install -r requirements.txt
+        working-directory: backend
+
+      - name: Migrate and start backend
+        working-directory: backend
+        env:
+          JWT_SECRET: ${{ env.BACKEND_TEST_JWT_SECRET }}
+          APP_ENV: development
+          DATABASE_URL: postgresql+asyncpg://erp:erp@localhost:5432/erp
+          DATABASE_URL_APP: postgresql+asyncpg://app_rw:app_rw@localhost:5432/erp
+          APP_DB_PASSWORD: app_rw
+          REDIS_URL: ""
+          RATE_LIMIT_ENABLED: "false"
+          EMAIL_BACKEND: console
+          TOTP_ENC_KEY: ci-only-totp-enc-key-0123456789-abcdefghijklmnop
+        run: |
+          alembic upgrade heads
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" > "$RUNNER_TEMP/backend.log" 2>&1 &
+          curl --retry 30 --retry-connrefused --retry-delay 1 --fail http://127.0.0.1:"$API_PORT"/health
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: frontend
+
+      - name: Build and start frontend
+        working-directory: frontend
+        run: |
+          npx next build
+          cp -r public .next/standalone/
+          cp -r .next/static .next/standalone/.next/
+          PORT="$WEB_PORT" nohup node .next/standalone/server.js > "$RUNNER_TEMP/frontend.log" 2>&1 &
+          curl --retry 30 --retry-connrefused --retry-delay 1 --fail -o /dev/null http://127.0.0.1:"$WEB_PORT"/
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright tests
+        working-directory: frontend
+        env:
+          E2E_EMAIL_LOG: ${{ runner.temp }}/backend.log
+        run: npx playwright test
+
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: |
+            frontend/e2e/test-results/
+            ${{ runner.temp }}/backend.log
+            ${{ runner.temp }}/frontend.log
+          if-no-files-found: ignore
+          retention-days: 7
