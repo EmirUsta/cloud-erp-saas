@@ -1,0 +1,16 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]>=2
+asyncpg
+alembic
+pydantic-settings
+email-validator
+bcrypt
+pyjwt
+cryptography
+redis
+lxml
+httpx
+openpyxl
+reportlab
+python-multipart
