@@ -1,0 +1,47 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:16
+    container_name: turkiye_erp_db
+    environment:
+      POSTGRES_USER: erp
+      POSTGRES_PASSWORD: erp
+      POSTGRES_DB: erp
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U erp"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7
+    container_name: turkiye_erp_redis
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-dev-redis}"]
+    ports:
+      - "127.0.0.1:6381:6379"
+
+  backend:
+    build: ./backend
+    container_name: turkiye_erp_backend
+    command: uvicorn app.main:app --reload --host 0.0.0.0
+    ports:
+      - "127.0.0.1:8002:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://erp:erp@db:5432/erp
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-dev-redis}@redis:6379
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in .env}
+    volumes:
+      - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+
+volumes:
+  postgres_data:
