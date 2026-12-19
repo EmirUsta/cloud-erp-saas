@@ -1,0 +1,89 @@
+{
+  "siparisler": [
+    {
+      "siparis_no": "MOCK-1001",
+      "tarih": "2026-10-05",
+      "durum": "yeni",
+      "pazaryeri_durumu": "Created",
+      "musteri": {"ad": "Ayşe Yılmaz", "tckn_vkn": "10000000146", "adres": "Kadıköy / İstanbul"},
+      "satirlar": [
+        {"barkod": "8690000000011", "stok_kodu": "KOD-A", "ad": "Kahve 250g", "miktar": "2", "birim_fiyat": "119.90", "kdv_orani": 20, "komisyon": "9.25", "kargo": "0"}
+      ],
+      "komisyon": "9.25",
+      "kargo": "39.90"
+    },
+    {
+      "siparis_no": "MOCK-1002",
+      "tarih": "2026-10-06",
+      "durum": "yeni",
+      "pazaryeri_durumu": "Created",
+      "musteri": {"ad": "ABC Ticaret Ltd. Şti.", "tckn_vkn": "1234567890", "adres": "Çankaya / Ankara"},
+      "satirlar": [
+        {"barkod": "8690000000022", "stok_kodu": "KOD-B", "ad": "Defter", "miktar": "3", "birim_fiyat": "119.90", "kdv_orani": 20},
+        {"barkod": "8690000000033", "stok_kodu": "KOD-C", "ad": "Kalem", "miktar": "1", "birim_fiyat": "24.90", "kdv_orani": 10}
+      ],
+      "komisyon": "21.40",
+      "kargo": "0"
+    },
+    {
+      "siparis_no": "MOCK-1003",
+      "tarih": "2026-10-06",
+      "durum": "iptal",
+      "pazaryeri_durumu": "Cancelled",
+      "musteri": {"ad": "Mehmet Demir", "adres": "Konak / İzmir"},
+      "satirlar": [
+        {"barkod": "8690000000044", "stok_kodu": "KOD-D", "ad": "Şampuan", "miktar": "1", "birim_fiyat": "89.00", "kdv_orani": 20}
+      ],
+      "komisyon": "0",
+      "kargo": "0"
+    },
+    {
+      "siparis_no": "MOCK-1004",
+      "tarih": "2026-10-07",
+      "durum": "iade",
+      "pazaryeri_durumu": "Returned",
+      "musteri": {"ad": "Zeynep Kaya", "tckn_vkn": "10987654370", "adres": "Nilüfer / Bursa"},
+      "satirlar": [
+        {"barkod": "8690000000011", "stok_kodu": "KOD-A", "ad": "Kahve 250g", "miktar": "1", "birim_fiyat": "119.90", "kdv_orani": 20}
+      ],
+      "komisyon": "4.60",
+      "kargo": "0"
+    },
+    {
+      "siparis_no": "MOCK-1005",
+      "tarih": "2026-10-07",
+      "durum": "yeni",
+      "pazaryeri_durumu": "Created",
+      "musteri": {"ad": "Ali Veli", "adres": "Muratpaşa / Antalya"},
+      "satirlar": [
+        {"barkod": "8690000000999", "stok_kodu": "YOK-1", "ad": "Bilinmeyen Ürün", "miktar": "1", "birim_fiyat": "50.00", "kdv_orani": 20}
+      ],
+      "komisyon": "7.50",
+      "kargo": "29.90"
+    },
+    {
+      "siparis_no": "MOCK-1006",
+      "tarih": "2025-12-31",
+      "durum": "yeni",
+      "pazaryeri_durumu": "Created",
+      "musteri": {"ad": "Eski Müşteri"},
+      "satirlar": [
+        {"barkod": "8690000000011", "stok_kodu": "KOD-A", "ad": "Kahve 250g", "miktar": "1", "birim_fiyat": "119.90", "kdv_orani": 20}
+      ],
+      "komisyon": "0",
+      "kargo": "0"
+    },
+    {
+      "siparis_no": "MOCK-1007",
+      "tarih": "2026-10-08",
+      "durum": "yeni",
+      "pazaryeri_durumu": "Created",
+      "musteri": {"ad": "Ayşe Yılmaz", "tckn_vkn": "10000000146", "adres": "Kadıköy / İstanbul"},
+      "satirlar": [
+        {"barkod": "8690000000011", "stok_kodu": "KOD-A", "ad": "Kahve 250g", "miktar": "1", "birim_fiyat": "119.90", "kdv_orani": 20}
+      ],
+      "komisyon": "4.60",
+      "kargo": "39.90"
+    }
+  ]
+}
