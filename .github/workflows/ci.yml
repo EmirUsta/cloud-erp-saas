@@ -41,7 +41,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
-      JWT_SECRET: ${{ env.BACKEND_TEST_JWT_SECRET }}
+      JWT_SECRET: ci-only-jwt-secret-0123456789-abcdefghijklmnopqrstuvwxyz
       APP_ENV: development
       DATABASE_URL: postgresql+asyncpg://erp:erp@localhost:5432/erp
       DATABASE_URL_APP: postgresql+asyncpg://app_rw:app_rw@localhost:5432/erp
